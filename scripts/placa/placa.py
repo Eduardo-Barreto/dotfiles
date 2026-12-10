@@ -12,6 +12,7 @@
 Marks: --net NAME, --comp REF, --nota "REF=text" or --nota "net:NAME=text". Every image path is printed.
 """
 import argparse
+import functools
 import io
 import json
 import re
@@ -44,9 +45,23 @@ CHECK = {}
 ET.register_namespace("", SVG_NS)
 
 
+@functools.cache
+def native_kicad(command):
+    """Return the system binary for a KiCad command when it can do the job, else None.
+
+    The uv venv puts its own python3 first on PATH, so the system interpreter is looked up by absolute path.
+    """
+    if command == "kicad-cli":
+        return shutil.which("kicad-cli")
+    python = Path("/usr/bin/python3")
+    probe = subprocess.run([python, "-c", "import pcbnew"], capture_output=True) if python.exists() else None
+    return str(python) if probe and probe.returncode == 0 else None
+
+
 def kicad(command, *args, timeout=None):
-    """Run a binary inside the KiCad flatpak and return its stdout."""
-    argv = ["flatpak", "run", "--user", f"--command={command}", KICAD_FLATPAK, *args]
+    """Run a KiCad binary, the system one when installed or else the one inside the user flatpak, and return its stdout."""
+    native = native_kicad(command)
+    argv = [native, *args] if native else ["flatpak", "run", "--user", f"--command={command}", KICAD_FLATPAK, *args]
     return subprocess.run(argv, check=True, capture_output=True, text=True, timeout=timeout).stdout
 
 
@@ -242,11 +257,45 @@ def read_pins(cache):
     return nets, parts
 
 
+def rename_pin(pin, renamed):
+    """Return "REF.pin" with REF swapped for its new designator when it was renamed."""
+    ref, number = pin.rsplit(".", 1)
+    return f"{renamed.get(ref, ref)}.{number}"
+
+
+def renamed_refs(old_nets, old_parts, new_nets, new_parts):
+    """Pair parts that left and arrived with the same part, pins and nets, so a designator change reads as a rename.
+
+    Only one-to-one matches count; two identical parts swapping places stay as removed and added.
+    """
+    def signatures(nets, parts, refs):
+        pins = defaultdict(set)
+        for net, members in nets.items():
+            for pin in members:
+                ref, number = pin.rsplit(".", 1)
+                if ref in refs:
+                    pins[ref].add((number, net))
+        found = defaultdict(list)
+        for ref in refs:
+            found[(parts[ref], frozenset(pins[ref]))].append(ref)
+        return found
+
+    removed = signatures(old_nets, old_parts, set(old_parts) - set(new_parts))
+    added = signatures(new_nets, new_parts, set(new_parts) - set(old_parts))
+    return {removed[key][0]: added[key][0] for key in removed.keys() & added.keys()
+            if len(removed[key]) == 1 and len(added[key]) == 1}
+
+
 def diff_boards(old, new):
     """Print parts and nets that differ between two prepared revisions, net by pin group so renames show as renames."""
     old_nets, old_parts = read_pins(old)
     new_nets, new_parts = read_pins(new)
     print(f"{old.name} -> {new.name}")
+    renamed = renamed_refs(old_nets, old_parts, new_nets, new_parts)
+    for before, after in sorted(renamed.items()):
+        print(f"  ~ part renamed {before} -> {after}: {new_parts[after]}")
+        old_parts[after] = old_parts.pop(before)
+    old_nets = {net: {rename_pin(pin, renamed) for pin in pins} for net, pins in old_nets.items()}
     for ref in sorted(set(old_parts) - set(new_parts)):
         print(f"  - part {ref}: {old_parts[ref]}")
     for ref in sorted(set(new_parts) - set(old_parts)):
@@ -493,4 +542,5 @@ def main():
         draw_photo(cache, args.lado, args.zoom)
 
 
-main()
+if __name__ == "__main__":
+    main()
