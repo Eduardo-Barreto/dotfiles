@@ -1,0 +1,3 @@
+#!/bin/sh
+# Entry point: needs the user KiCad flatpak (org.kicad.KiCad), uv and rsvg-convert.
+exec uv run -q --with olefile --with altium-monkey --with svgelements --with schemdraw python -I "$(dirname "$(readlink -f "$0")")/placa.py" "$@"
