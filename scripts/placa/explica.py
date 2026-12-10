@@ -6,11 +6,12 @@ Script (JSON):
    "resposta": "one or two sentences with the answer",
    "passos": [{"rotulo": "Bateria", "titulo": "...", "texto": "... {U2} ... {net:VEFP} ...",
                "nets": ["+3.65V"], "comps": ["U2"], "notas": {"U2": "entra 3,65 V", "net:VEFP": "..."},
-               "folha": "PMIC"}],
+               "folha": "PMIC", "trilha": ["VEFP"]}],
    "fazer": ["optional checklist of what to do, measure or check"]}
 
 Each step shows the real schematic cropped and recoloured to the chat theme, with the marks lit, next to the 3D render
-of the board with the same parts and copper lit and the rest dimmed.
+of the board with the same parts lit and the rest dimmed. "trilha" (optional) also lights the tracks, pads and vias of
+those nets on the photo and widens the crop to fit the whole route; leave it out unless the route itself is the point.
 """
 import base64
 import html
@@ -79,9 +80,9 @@ display:flex;flex-direction:column}
 .px .tag rect{fill:var(--hot)}
 .px .tag text{fill:var(--hot-ink);font-weight:600;font-family:var(--font-sans,"Geist",system-ui,sans-serif)}
 .px .shade{fill:#000;opacity:.62}
-.px .cu{fill:var(--hot)}
-.px .cu-zone{fill:var(--hot);opacity:.28}
 .px .ring{fill:none;stroke:var(--hot)}
+.px .cu{fill:var(--hot);fill-opacity:.5;stroke:var(--hot);stroke-linejoin:round}
+.px .cu-in{fill:none;stroke:var(--hot);stroke-linecap:round}
 .px [data-ref]{transition:opacity .2s var(--ease),filter .2s var(--ease)}
 .px .step.ping [data-ref]:not(.lit){opacity:.25}
 .px .todo{border:1px solid var(--edge);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:10px}
@@ -269,63 +270,79 @@ class Photo:
                        for side, data in self.renders.items())
 
 
+def path_box(d, flip):
+    """Bounding box [x0, y0, x1, y1] of an SVG path made of absolute M/L points, with x passed through flip."""
+    xs, ys = zip(*((flip(float(x)), float(y)) for x, y in re.findall(r"(-?[\d.]+),(-?[\d.]+)", d)))
+    return [min(xs), min(ys), max(xs), max(ys)]
+
+
 def board_view(step, geometry, photo):
-    """3D render cropped around the step's parts, everything dimmed except the lit parts and copper."""
+    """3D render cropped around the step's parts and "trilha" routes, everything dimmed except what is lit."""
     notes = step.get("notas", {})
     comps = [c for c in dict.fromkeys([*step.get("comps", []), *(k for k in notes if not k.startswith("net:"))])
              if c in geometry["parts"]]
-    nets = [n for n in dict.fromkeys([*step.get("nets", []), *(k[4:] for k in notes if k.startswith("net:"))])
-            if n in geometry["nets"]]
+    routes = [n for n in step.get("trilha", []) if n in geometry["nets"]]
     sides = [geometry["parts"][c][4] for c in comps]
-    side = "bottom" if sides and all(s == "bottom" for s in sides) else "top"
+    if sides:
+        side = "bottom" if all(s == "bottom" for s in sides) else "top"
+    else:
+        copper_count = {s: sum(len(geometry["nets"][n][s]) for n in routes) for s in ("top", "bottom")}
+        side = "bottom" if copper_count["bottom"] > copper_count["top"] else "top"
     photo.image(side)
     x0, y0, x1, y1 = geometry["board"]
     flip = (lambda x: x0 + x1 - x) if side == "bottom" else (lambda x: x)
     part_boxes = {c: [min(flip(b[0]), flip(b[2])), b[1], max(flip(b[0]), flip(b[2])), b[3]]
                   for c in comps for b in [geometry["parts"][c]]}
-    focus = union(list(part_boxes.values()), 2.5) or [x0, y0, x1, y1]
+    copper = [(n, d) for n in routes for d in geometry["nets"][n][side]]
+    inner = [(n, d) for n in routes for d in geometry["nets"][n]["inner"]]
+    copper_boxes = [path_box(d, flip) for _, d in [*copper, *inner]]
+    focus = union([*part_boxes.values(), *copper_boxes], 2.5) or [x0, y0, x1, y1]
     crop = fit(focus, PHOTO_ASPECT, 14, [x0, y0, x1, y1])
     size = crop[2] - crop[0]
-    mirror = f' transform="translate({x0 + x1} 0) scale(-1 1)"' if side == "bottom" else ""
 
     holes = "".join(f'<rect x="{b[0] - 0.6:.2f}" y="{b[1] - 0.6:.2f}" width="{b[2] - b[0] + 1.2:.2f}" '
                     f'height="{b[3] - b[1] + 1.2:.2f}" rx="0.8" fill="#000"/>' for b in part_boxes.values())
-    copper = []
-    for net in nets:
-        shapes = geometry["nets"][net]
-        copper += [f'<path class="cu-zone" data-ref="net:{esc(net)}" d="{d}" fill-rule="evenodd"/>' for d in shapes[f"{side}-zone"]]
-        copper += [f'<path class="cu" data-ref="net:{esc(net)}" d="{d}" fill-rule="evenodd"/>' for d in shapes[side]]
     rings = "".join(f'<rect class="ring" data-ref="{esc(c)}" x="{b[0] - 0.6:.2f}" y="{b[1] - 0.6:.2f}" '
                     f'width="{b[2] - b[0] + 1.2:.2f}" height="{b[3] - b[1] + 1.2:.2f}" rx="0.8" '
                     f'stroke-width="{size * 0.008:.3f}"/>' for c, b in part_boxes.items())
     labels = "".join(tag(b[0] - 0.6, b[1] - 0.9, f"{c} · {notes[c]}" if c in notes else c, size * 0.032)
                      for c, b in part_boxes.items())
+    mirror = f' transform="translate({x0 + x1} 0) scale(-1 1)"' if side == "bottom" else ""
+    copper_holes = "".join([*(f'<path d="{d}" fill="#000" stroke="#000" stroke-width="0.4"/>' for _, d in copper),
+                            *(f'<path d="{d}" fill="none" stroke="#000" stroke-width="0.9" stroke-linecap="round"/>'
+                              for _, d in inner)])
+    copper_lit = "".join(f'<path class="cu" data-ref="net:{esc(n)}" d="{d}" stroke-width="{size * 0.003:.3f}"/>'
+                         for n, d in copper)
+    copper_lit += "".join(f'<path class="cu-in" data-ref="net:{esc(n)}" d="{d}" stroke-width="{size * 0.009:.3f}" '
+                          f'stroke-dasharray="{size * 0.018:.3f} {size * 0.012:.3f}"/>' for n, d in inner)
+    caption = f'placa · lado {"de baixo" if side == "bottom" else "de cima"}' + (" · tracejado = camada interna" if inner else "")
     mask_id = f"spot-{id(step)}"
     return (f'<svg class="pcb" viewBox="{crop[0]:.2f} {crop[1]:.2f} {size:.2f} {crop[3] - crop[1]:.2f}" role="img" '
             f'aria-label="placa, lado {"de baixo" if side == "bottom" else "de cima"}">'
             f'<defs><mask id="{mask_id}"><rect x="{x0 - 5}" y="{y0 - 5}" width="{x1 - x0 + 10}" height="{y1 - y0 + 10}" fill="#fff"/>'
-            f'{holes}</mask></defs><use href="#photo-{side}"/>'
+            f'{holes}<g{mirror}>{copper_holes}</g></mask></defs><use href="#photo-{side}"/>'
             f'<rect class="shade" x="{x0 - 5}" y="{y0 - 5}" width="{x1 - x0 + 10}" height="{y1 - y0 + 10}" mask="url(#{mask_id})"/>'
-            f'<g{mirror}>{"".join(copper)}</g>{rings}{labels}</svg>'), side
+            f'<g{mirror}>{copper_lit}</g>{rings}{labels}</svg>'), caption
 
 
 def build(script, cache, kicad, out):
     sheets = Sheets(cache)
     photo = Photo(cache, kicad)
     steps = script["passos"]
-    nets = sorted({n for s in steps for n in [*s.get("nets", []), *(k[4:] for k in s.get("notas", {}) if k.startswith("net:"))]})
-    geometry = json.loads(kicad("python3", str(Path(__file__).parent / "board_geometry.py"), str(cache / "board.kicad_pcb"), *nets))
+    routes = sorted({n for step in steps for n in step.get("trilha", [])})
+    geometry = json.loads(kicad("python3", str(Path(__file__).parent / "board_geometry.py"), str(cache / "board.kicad_pcb"),
+                                *routes))
     check = json.loads((cache / "check.json").read_text()) if (cache / "check.json").exists() else {}
 
     sections = []
     for number, step in enumerate(steps, 1):
         schematic, sheet_name = sheets.render(step)
-        board, side = board_view(step, geometry, photo)
+        board, board_caption = board_view(step, geometry, photo)
         sections.append(
             f'<section class="step" id="passo-{number}"><div class="step-head"><span class="n">{number}</span>'
             f'<h2>{esc(step["titulo"])}</h2></div><p>{chips(step.get("texto", ""))}</p>'
             f'<div class="views"><figure>{schematic}<figcaption>esquema · {esc(sheet_name)}</figcaption></figure>'
-            f'<figure>{board}<figcaption>placa · lado {"de baixo" if side == "bottom" else "de cima"}</figcaption></figure></div></section>')
+            f'<figure>{board}<figcaption>{board_caption}</figcaption></figure></div></section>')
 
     flow = "".join(f'<li><a href="#passo-{n}"><span class="n">{n}</span>{esc(s.get("rotulo", s["titulo"]))}</a></li>'
                    for n, s in enumerate(steps, 1))
