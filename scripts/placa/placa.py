@@ -530,6 +530,10 @@ def main():
     photo.add_argument("placa")
     photo.add_argument("--lado", choices=["top", "bottom"], default="top")
     photo.add_argument("--zoom", type=float, default=1.0)
+    chip = commands.add_parser("ci", help="one part's pins, circuit and footprint, checked against its datasheet")
+    chip.add_argument("placa")
+    chip.add_argument("ref")
+    chip.add_argument("--datasheet", help="saved part name (e.g. efp0104) or a JSON path (see datasheet.py)")
     commands.add_parser("rabisco").add_argument("script")
     commands.add_parser("explica").add_argument("roteiro")
     args = parser.parse_args()
@@ -552,6 +556,14 @@ def main():
     cache = open_board(args.placa)
     if args.command == "abrir":
         print(f"{cache}/nets.txt\n{cache}/pins.tsv")
+    if args.command == "ci":
+        sys.path.insert(0, str(TOOLS))
+        from datasheet import check_part, load_datasheet
+
+        if args.ref not in read_pins(cache)[1]:
+            sys.exit(f"placa: no part {args.ref} on the board (see pins.tsv for names)")
+        pads = json.loads(kicad("python3", str(TOOLS / "footprint_geometry.py"), str(cache / "board.kicad_pcb"), args.ref))
+        check_part(cache, args.ref, pads, load_datasheet(args.datasheet) if args.datasheet else None)
     if args.command == "esquema":
         draw_schematic(cache, args.net, args.comp, args.nota, args.folha, args.inteira)
     if args.command == "layout":
