@@ -132,16 +132,16 @@ export PATH="$PATH:/opt/nvim-linux64/bin"
 export SHARED_PATH="/mnt/640E7B160E7AE08A"
 # export ARM_GCC_PATH="/opt/arm-none-eabi/gcc-arm-none-eabi-10.3-2021.10/bin"
 # export ARM_GCC_PATH="/usr/bin/arm-none-eabi-gcc"
-export ARM_GCC_PATH="/home/eduardo-barreto/Downloads/SimplicityStudio_v5/developer/toolchains/gnu_arm/10.3_2021.10/bin"
+export ARM_GCC_PATH="$HOME/Downloads/SimplicityStudio_v5/developer/toolchains/gnu_arm/10.3_2021.10/bin"
 export CUBE_PATH="$SHARED_PATH/Linux/STM/CubeMX"
 export CUBE_CMD="$SHARED_PATH/Linux/STM/CubeMX/STM32CubeMX"
 export CUBE_PROGRAMMER_PATH="$SHARED_PATH/Linux/STM/Programmer/bin"
-export PLATFORMIO_PATH="/home/eduardo-barreto/.platformio/penv/bin"
-export SCRIPTS_PATH="/home/eduardo-barreto/scripts"
-export LOCAL_BIN_PATH="/home/eduardo-barreto/.local/bin"
+export PLATFORMIO_PATH="$HOME/.platformio/penv/bin"
+export SCRIPTS_PATH="$HOME/scripts"
+export LOCAL_BIN_PATH="$HOME/.local/bin"
 export GO_PATH="/usr/local/go/bin"
-export GO_APPS_PATH="/home/eduardo-barreto/go/bin"
-export MUJOCO_PATH="/home/eduardo-barreto/.mujoco/mujoco-3.3.2/bin"
+export GO_APPS_PATH="$HOME/go/bin"
+export MUJOCO_PATH="$HOME/.mujoco/mujoco-3.3.2/bin"
 
 export PATH="$PATH:$ARM_GCC_PATH:$CUBE_PROGRAMMER_PATH:$CARGO_PATH:$PLATFORMIO_PATH:$SCRIPTS_PATH:$LOCAL_BIN_PATH:$GO_PATH:$MUJOCO_PATH:$GO_APPS_PATH"
 
@@ -182,7 +182,6 @@ alias old_remake='make clean_all clean_cube clean cube prepare; make -j'
 alias thunder='cd ~/Thunder/'
 alias ls='eza'
 alias ll='eza -alh'
-alias bat='batcat'
 alias b='bat'
 alias cfzf='fzf | xclip -selection clipboard'
 alias fzfc='cfzf'
@@ -196,7 +195,7 @@ alias coin='toss-a-coin'
 alias lg='lazygit'
 alias ros='source /opt/ros/jazzy/setup.zsh'
 alias req='pip install -r requirements.txt'
-alias godot='/home/eduardo-barreto/Apps/Godot_v4.3-stable_linux.x86_64 & disown; exit'
+alias godot='$HOME/Apps/Godot_v4.3-stable_linux.x86_64 & disown; exit'
 alias pip='uv pip'
 alias membros_comp='vim ~/membros_comp.md'
 alias notify='notify-send Finalizado acabou'
@@ -253,12 +252,6 @@ function alert() {
 for file in $SCRIPTS_PATH/*.py; do
     name=$(basename "$file" .py)
     alias $name="$SCRIPTS_PATH/env/bin/python3 \"$file\""
-done
-
-# Configura atalhos para executar workflows do kitty
-for file in $HOME/.config/kitty/workflows/*.sh; do
-    name=$(basename "$file" .sh)
-    alias $name="source \"$file\""
 done
 
 # Função para compilar e executar C
@@ -448,7 +441,7 @@ function webm_mp4() {
 }
 
 function cvt_last() {
-    lookdir="/home/eduardo-barreto/Videos/Screencasts"
+    lookdir="$HOME/Videos/Screencasts"
 
     last_webm=$(ls "$lookdir"/*.webm -snew 2>/dev/null | head -n 1 | tr -d "'")
 
@@ -603,7 +596,7 @@ function qrcode(){
     fi
 
     local text="$1"
-    local svg_file="/home/eduardo-barreto/Pictures/qrcode.svg"
+    local svg_file="$HOME/Pictures/qrcode.svg"
 
     qr --factory=svg-path "$text" > "$svg_file"
 
@@ -639,14 +632,14 @@ if [[ "$ZPROF" = true ]]; then
 fi
 
 # fnm
-FNM_PATH="/home/eduardo-barreto/.local/share/fnm"
+FNM_PATH="$HOME/.local/share/fnm"
 if [ -d "$FNM_PATH" ]; then
-  export PATH="/home/eduardo-barreto/.local/share/fnm:$PATH"
+  export PATH="$HOME/.local/share/fnm:$PATH"
   eval "`fnm env --use-on-cd --version-file-strategy=recursive`"
 fi
 
 # bun completions
-[ -s "/home/eduardo-barreto/.bun/_bun" ] && source "/home/eduardo-barreto/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
@@ -662,5 +655,3 @@ function y() {
 
 source ~/.zshrc.local
 eval "$(/usr/bin/mise activate zsh)"
-
-. "$HOME/.local/share/../bin/env"
