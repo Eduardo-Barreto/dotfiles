@@ -18,11 +18,11 @@ import html
 import io
 import json
 import re
-import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import svgelements
+from PIL import Image
 
 SVG_NS = "http://www.w3.org/2000/svg"
 SCH_ASPECT = 1.25
@@ -256,9 +256,9 @@ class Photo:
             if not webp.exists():
                 self.kicad("kicad-cli", "pcb", "render", "-o", str(png), "-w", "1400", "-h", "2000", "--side", side,
                            "--quality", "high", "--background", "transparent", str(self.cache / "board.kicad_pcb"))
-                bounds = subprocess.run(["magick", str(png), "-alpha", "extract", "-threshold", "50%", "-format", "%@", "info:"],
-                                        check=True, capture_output=True, text=True).stdout
-                subprocess.run(["magick", str(png), "-crop", bounds, "+repage", "-quality", "82", str(webp)], check=True)
+                with Image.open(png) as render:
+                    opaque = render.getchannel("A").point(lambda alpha: 255 if alpha > 127 else 0)
+                    render.crop(opaque.getbbox()).save(webp, quality=82)
                 png.unlink()
             self.renders[side] = base64.b64encode(webp.read_bytes()).decode()
         return self.renders[side]

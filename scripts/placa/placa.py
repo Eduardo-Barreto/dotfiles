@@ -26,6 +26,7 @@ import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
+import cairosvg
 import olefile
 import svgelements
 from altium_monkey import AltiumDesign, AltiumSchDoc
@@ -176,6 +177,20 @@ def compare(prjpcb, board_nets):
             for net in netlist.nets}
 
 
+def main_board(prjpcb):
+    """Return the PcbDoc named like the project, or else the first one the project file lists."""
+    same_name = prjpcb.with_suffix(".PcbDoc")
+    if same_name.exists():
+        return same_name
+    listed = re.findall(r"^DocumentPath=(.+\.PcbDoc)\s*$", prjpcb.read_text(errors="replace"), re.MULTILINE)
+    boards = [board for board in (prjpcb.parent / name.replace("\\", "/") for name in listed) if board.exists()]
+    if not boards:
+        sys.exit(f"placa: {prjpcb.name} has no PcbDoc next to it")
+    if len(boards) > 1:
+        print(f"{prjpcb.name} lists {len(boards)} boards; using {boards[0].name}")
+    return boards[0]
+
+
 def prepare(source, commit, output):
     """Extract the project, convert the board, write pins.tsv, nets.txt, svg-ids.json and the sheet SVGs."""
     if output.exists():
@@ -189,7 +204,7 @@ def prepare(source, commit, output):
         shutil.copytree(source, project, ignore=shutil.ignore_patterns(".git"))
     prjpcb = next(project.glob("*.PrjPcb"))
     board = output / "board.kicad_pcb"
-    import_board(project / f"{prjpcb.stem}.PcbDoc", board)
+    import_board(main_board(prjpcb), board)
     pads = [line.split("\t") for line in kicad("python3", str(TOOLS / "pcbnets.py"), str(board)).splitlines()]
 
     symbols = {}
@@ -237,7 +252,10 @@ def open_board(target):
         commit = subprocess.run(["git", "-C", str(source), "rev-parse", "--short", commit or "HEAD"],
                                 check=True, capture_output=True, text=True).stdout.strip()
     output = CACHE / f"{source.name}@{commit or 'local'}"
-    if not (output / "svg-ids.json").exists() or not is_git:
+    prepared = output / "svg-ids.json"
+    outdated = prepared.exists() and not is_git and any(
+        file.stat().st_mtime > prepared.stat().st_mtime for file in source.rglob("*") if file.is_file())
+    if not prepared.exists() or outdated:
         prepare(source, commit if is_git else None, output)
     return output
 
@@ -381,8 +399,8 @@ def finish(root, boxes, hot, notes, whole, dark, png):
     root.set("height", f"{PNG_WIDTH * height / width:.0f}")
     svg_path = png.with_suffix(".svg")
     ET.ElementTree(root).write(svg_path, xml_declaration=True, encoding="utf-8")
-    subprocess.run(["rsvg-convert", "-w", str(PNG_WIDTH), "-b", "#1b1f1d" if dark else "#ffffff",
-                    str(svg_path), "-o", str(png)], check=True)
+    cairosvg.svg2png(url=str(svg_path), write_to=str(png), output_width=PNG_WIDTH,
+                     background_color="#1b1f1d" if dark else "#ffffff")
     svg_path.unlink()
     print(png)
 
@@ -487,7 +505,7 @@ def draw_sketch(script):
     png = SHOTS / f"rabisco-{Path(script).stem}-{time.strftime('%H%M%S')}.png"
     svg_path = png.with_suffix(".svg")
     subprocess.run([sys.executable, "-I", str(Path(script).resolve()), str(svg_path)], check=True)
-    subprocess.run(["rsvg-convert", "-w", str(PNG_WIDTH // 2), "-b", "#ffffff", str(svg_path), "-o", str(png)], check=True)
+    cairosvg.svg2png(url=str(svg_path), write_to=str(png), output_width=PNG_WIDTH // 2, background_color="#ffffff")
     svg_path.unlink()
     print(png)
 
